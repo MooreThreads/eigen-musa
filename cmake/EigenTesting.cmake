@@ -37,6 +37,15 @@ macro(ei_add_test_internal testname testname_with_suffix)
       hip_add_executable(${targetname} ${filename} HIPCC_OPTIONS -std=c++14)
       target_compile_definitions(${targetname} PRIVATE -DEIGEN_USE_HIP)
       set_property(TARGET ${targetname} PROPERTY HIP_ARCHITECTURES "${EIGEN_HIP_ARCHITECTURES}")
+    elseif(EIGEN_TEST_MUSA)
+      set_source_files_properties(${filename} PROPERTIES LANGUAGE CXX)
+      add_executable(${targetname} ${filename})
+      target_compile_definitions(${targetname} PRIVATE EIGEN_USE_MUSA)
+      target_include_directories(${targetname} PRIVATE ${MUSA_INCLUDE_DIRS})
+      set_target_properties(${targetname} PROPERTIES
+        COMPILE_FLAGS "-x musa --cuda-gpu-arch=mp_${EIGEN_MUSA_COMPUTE_ARCH} ${EIGEN_MUSA_CXX_FLAGS}"
+        LINKER_LANGUAGE CXX)
+      target_link_libraries(${targetname} ${MUSA_LIBRARIES})
     elseif(EIGEN_TEST_CUDA_CLANG)
       set_source_files_properties(${filename} PROPERTIES LANGUAGE CXX)
 

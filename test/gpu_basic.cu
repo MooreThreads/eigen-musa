@@ -394,7 +394,7 @@ EIGEN_DECLARE_TEST(gpu_basic) {
   CALL_SUBTEST(run_and_compare_to_gpu(coeff_wise<Vector3f>(), nthreads, in, out));
   CALL_SUBTEST(run_and_compare_to_gpu(coeff_wise<Array44f>(), nthreads, in, out));
 
-#if !defined(EIGEN_USE_HIP)
+#if !defined(EIGEN_USE_HIP) && !defined(EIGEN_USE_MUSA)
   // FIXME
   // These subtests result in a compile failure on the HIP platform
   //
@@ -405,7 +405,7 @@ EIGEN_DECLARE_TEST(gpu_basic) {
   CALL_SUBTEST(run_and_compare_to_gpu(replicate<Array4f>(), nthreads, in, out));
   CALL_SUBTEST(run_and_compare_to_gpu(replicate<Array33f>(), nthreads, in, out));
 
-  // HIP does not support new/delete on device.
+  // HIP/MUSA does not support new/delete on device.
   CALL_SUBTEST(run_and_compare_to_gpu(alloc_new_delete<Vector3f>(), nthreads, in, out));
 #endif
 

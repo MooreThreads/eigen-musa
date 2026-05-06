@@ -4,6 +4,10 @@
 #ifdef EIGEN_USE_HIP
 #include <hip/hip_runtime.h>
 #include <hip/hip_runtime_api.h>
+#elif defined(EIGEN_USE_MUSA)
+#include <musa.h>
+#include <musa_runtime.h>
+#include <musa_runtime_api.h>
 #else
 #include <cuda.h>
 #include <cuda_runtime.h>
@@ -12,7 +16,7 @@
 
 #include <iostream>
 
-#if !defined(__CUDACC__) && !defined(__HIPCC__)
+#if !defined(__CUDACC__) && !defined(__HIPCC__) && !defined(__MUSACC__)
 dim3 threadIdx, blockDim, blockIdx;
 #endif
 
@@ -54,6 +58,10 @@ void run_on_gpu(const Kernel& ker, int n, const Input& in, Output& out) {
   hipLaunchKernelGGL(
       HIP_KERNEL_NAME(run_on_gpu_meta_kernel<Kernel, std::decay_t<decltype(*d_in)>, std::decay_t<decltype(*d_out)>>),
       dim3(Grids), dim3(Blocks), 0, 0, ker, n, d_in, d_out);
+#elif defined(EIGEN_USE_MUSA)
+  // clang-format off
+  run_on_gpu_meta_kernel<<<Grids, Blocks>>>(ker, n, d_in, d_out);
+  // clang-format on
 #else
   // Various versions of clang-format incorrectly add spaces to the kernel launch brackets.
   // clang-format off
@@ -107,6 +115,8 @@ struct compile_time_device_info {
       EIGEN_UNUSED_VARIABLE(info);
 #if defined(__CUDA_ARCH__)
       info[0] = int(__CUDA_ARCH__ + 0);
+#elif defined(__MUSA_ARCH__)
+      info[0] = int(__MUSA_ARCH__ + 0);
 #endif
 #if defined(EIGEN_HIP_DEVICE_COMPILE)
       info[1] = int(EIGEN_HIP_DEVICE_COMPILE + 0);
@@ -128,6 +138,14 @@ void ei_test_init_gpu() {
 
 #ifdef EIGEN_CUDACC
   std::cout << "  EIGEN_CUDACC:                 " << int(EIGEN_CUDACC) << "\n";
+#endif
+
+#ifdef EIGEN_MUSACC
+  std::cout << "  EIGEN_MUSACC:                 " << int(EIGEN_MUSACC) << "\n";
+#endif
+
+#ifdef EIGEN_MUSA_SDK_VER
+  std::cout << "  EIGEN_MUSA_SDK_VER:           " << int(EIGEN_MUSA_SDK_VER) << "\n";
 #endif
 
 #ifdef EIGEN_CUDA_SDK_VER

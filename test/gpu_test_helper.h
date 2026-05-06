@@ -239,6 +239,8 @@ auto run_serialized_on_gpu(size_t buffer_capacity_hint, std::index_sequence<Indi
 #ifdef EIGEN_USE_HIP
   hipLaunchKernelGGL(HIP_KERNEL_NAME(run_serialized_on_gpu_meta_kernel<Kernel, Args...>), 1, 1, 0, 0, kernel,
                      device_data, capacity);
+#elif defined(EIGEN_USE_MUSA)
+  run_serialized_on_gpu_meta_kernel<Kernel, Args...><<<1, 1>>>(kernel, device_data, capacity);
 #else
   run_serialized_on_gpu_meta_kernel<Kernel, Args...><<<1, 1>>>(kernel, device_data, capacity);
 #endif
@@ -344,6 +346,8 @@ struct CompileTimeDeviceInfoKernel {
     Info info = {-1, -1};
 #if defined(__CUDA_ARCH__)
     info.cuda = static_cast<int>(__CUDA_ARCH__ + 0);
+#elif defined(__MUSA_ARCH__)
+    info.cuda = static_cast<int>(__MUSA_ARCH__ + 0);
 #endif
 #if defined(EIGEN_HIP_DEVICE_COMPILE)
     info.hip = static_cast<int>(EIGEN_HIP_DEVICE_COMPILE + 0);
@@ -366,6 +370,14 @@ void print_gpu_device_info() {
 
 #ifdef EIGEN_CUDACC
   std::cout << "  EIGEN_CUDACC:                " << int(EIGEN_CUDACC) << std::endl;
+#endif
+
+#ifdef EIGEN_MUSACC
+  std::cout << "  EIGEN_MUSACC:                " << int(EIGEN_MUSACC) << std::endl;
+#endif
+
+#ifdef EIGEN_MUSA_SDK_VER
+  std::cout << "  EIGEN_MUSA_SDK_VER:          " << int(EIGEN_MUSA_SDK_VER) << std::endl;
 #endif
 
 #ifdef EIGEN_CUDA_SDK_VER

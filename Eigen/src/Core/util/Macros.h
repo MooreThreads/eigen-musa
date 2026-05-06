@@ -553,24 +553,51 @@
 #error "NVCC as the target platform for HIPCC is currently not supported."
 #endif
 
-#if defined(__CUDACC__) && !defined(EIGEN_NO_CUDA) && !defined(__SYCL_DEVICE_ONLY__)
+#if defined(__MUSACC__) && !defined(EIGEN_NO_MUSA) && !defined(__SYCL_DEVICE_ONLY__)
+// Means the compiler is mcc (MooreThreads MUSA compiler)
+#define EIGEN_MUSACC __MUSACC__
+#endif
+
+#if defined(__MUSA_ARCH__) && !defined(EIGEN_NO_MUSA) && !defined(__SYCL_DEVICE_ONLY__)
+// Means we are generating code for the MUSA device
+#define EIGEN_MUSA_ARCH __MUSA_ARCH__
+#endif
+
+#if defined(EIGEN_MUSACC)
+#include <musa.h>
+#define EIGEN_MUSA_SDK_VER (MUSA_VERSION * 10)
+#else
+#define EIGEN_MUSA_SDK_VER 0
+#endif
+
+// When MUSA is active, map EIGEN_CUDACC/EIGEN_CUDA_ARCH to MUSA equivalents
+// so that existing GPU code paths (guarded by EIGEN_CUDACC) are activated.
+#if defined(EIGEN_MUSACC) && !defined(EIGEN_CUDACC)
+#define EIGEN_CUDACC EIGEN_MUSACC
+#endif
+
+#if defined(EIGEN_MUSA_ARCH) && !defined(EIGEN_CUDA_ARCH)
+#define EIGEN_CUDA_ARCH EIGEN_MUSA_ARCH
+#endif
+
+#if defined(__CUDACC__) && !defined(EIGEN_NO_CUDA) && !defined(__SYCL_DEVICE_ONLY__) && !defined(EIGEN_MUSACC)
 // Means the compiler is either nvcc or clang with CUDA enabled
 #define EIGEN_CUDACC __CUDACC__
 #endif
 
-#if defined(__CUDA_ARCH__) && !defined(EIGEN_NO_CUDA) && !defined(__SYCL_DEVICE_ONLY__)
+#if defined(__CUDA_ARCH__) && !defined(EIGEN_NO_CUDA) && !defined(__SYCL_DEVICE_ONLY__) && !defined(EIGEN_MUSACC)
 // Means we are generating code for the device
 #define EIGEN_CUDA_ARCH __CUDA_ARCH__
 #endif
 
-#if defined(EIGEN_CUDACC)
+#if defined(EIGEN_CUDACC) && !defined(EIGEN_MUSACC)
 #include <cuda.h>
 #define EIGEN_CUDA_SDK_VER (CUDA_VERSION * 10)
-#else
+#elif !defined(EIGEN_CUDA_SDK_VER)
 #define EIGEN_CUDA_SDK_VER 0
 #endif
 
-#if defined(EIGEN_CUDACC) && EIGEN_CUDA_SDK_VER > 0 && EIGEN_CUDA_SDK_VER < 110400
+#if defined(EIGEN_CUDACC) && !defined(EIGEN_MUSACC) && EIGEN_CUDA_SDK_VER > 0 && EIGEN_CUDA_SDK_VER < 110400
 #error "Eigen requires CUDA 11.4 or later."
 #endif
 
@@ -615,9 +642,9 @@
 
 // Unify CUDA/HIPCC
 
-#if defined(EIGEN_CUDACC) || defined(EIGEN_HIPCC)
+#if defined(EIGEN_CUDACC) || defined(EIGEN_HIPCC) || defined(EIGEN_MUSACC)
 //
-// If either EIGEN_CUDACC or EIGEN_HIPCC is defined, then define EIGEN_GPUCC
+// If either EIGEN_CUDACC, EIGEN_HIPCC, or EIGEN_MUSACC is defined, then define EIGEN_GPUCC
 //
 #define EIGEN_GPUCC
 //
@@ -638,9 +665,10 @@
 //
 #endif
 
-#if defined(EIGEN_CUDA_ARCH) || defined(EIGEN_HIP_DEVICE_COMPILE)
+#if defined(EIGEN_CUDA_ARCH) || defined(EIGEN_HIP_DEVICE_COMPILE) || defined(EIGEN_MUSA_ARCH)
 //
-// If either EIGEN_CUDA_ARCH or EIGEN_HIP_DEVICE_COMPILE is defined, then define EIGEN_GPU_COMPILE_PHASE
+// If either EIGEN_CUDA_ARCH, EIGEN_HIP_DEVICE_COMPILE, or EIGEN_MUSA_ARCH is defined,
+// then define EIGEN_GPU_COMPILE_PHASE
 //
 #define EIGEN_GPU_COMPILE_PHASE
 //
@@ -828,7 +856,10 @@
 
 #if defined(EIGEN_CUDACC)
 // Enable device-side constexpr when the toolchain supports relaxed constexpr rules.
-#if defined(__NVCC__)
+#if defined(EIGEN_MUSACC)
+// mcc (MUSA compiler) based on clang, considers constexpr functions as __host__ __device__
+#define EIGEN_CONSTEXPR_ARE_DEVICE_FUNC
+#elif defined(__NVCC__)
 // nvcc considers constexpr functions as __host__ __device__ with the option --expt-relaxed-constexpr
 #ifdef __CUDACC_RELAXED_CONSTEXPR__
 #define EIGEN_CONSTEXPR_ARE_DEVICE_FUNC
@@ -1175,7 +1206,7 @@ EIGEN_DEVICE_FUNC constexpr void ignore_unused_variable(const T&) {}
 // pull in math functions from the global namespace.
 // In host mode, and when device code is compiled with clang,
 // use the std versions.
-#if (defined(EIGEN_CUDA_ARCH) && defined(__NVCC__)) || defined(EIGEN_HIP_DEVICE_COMPILE)
+#if (defined(EIGEN_CUDA_ARCH) && defined(__NVCC__)) || defined(EIGEN_HIP_DEVICE_COMPILE) || defined(EIGEN_MUSA_ARCH)
 #define EIGEN_USING_STD(FUNC) using ::FUNC;
 #else
 #define EIGEN_USING_STD(FUNC) using std::FUNC;

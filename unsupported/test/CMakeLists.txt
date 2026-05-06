@@ -292,6 +292,36 @@ if(CUDA_FOUND AND EIGEN_TEST_CUDA)
   add_subdirectory(GPU)
 endif()
 
+# MUSA tests for unsupported Tensor module
+if(EIGEN_TEST_MUSA)
+  list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake")
+  find_package(MUSA REQUIRED)
+
+  set(CMAKE_CXX_COMPILER ${MUSA_MCC_EXECUTABLE})
+  set(EIGEN_MUSA_CXX_FLAGS "" CACHE STRING "Additional flags to pass to the MUSA compiler.")
+
+  string(REPLACE "-pedantic" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  string(REPLACE "-Wundef" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  string(REPLACE "-Wnon-virtual-dtor" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  string(REPLACE "-fno-check-new" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+
+  set(EIGEN_ADD_TEST_FILENAME_EXTENSION "cu")
+
+  ei_add_test(tensor_complex_gpu)
+  ei_add_test(tensor_complex_cwise_ops_gpu)
+  ei_add_test(tensor_reduction_gpu)
+  ei_add_test(tensor_argmax_gpu)
+  ei_add_test(tensor_cast_float16_gpu)
+  ei_add_test(tensor_scan_gpu)
+  ei_add_test(tensor_device)
+  ei_add_test(tensor_gpu)
+  ei_add_test(tensor_contract_gpu)
+  ei_add_test(tensor_of_float16_gpu)
+  ei_add_test(tensor_random_gpu)
+
+  unset(EIGEN_ADD_TEST_FILENAME_EXTENSION)
+endif()
+
 # Add HIP specific tests
 if (EIGEN_TEST_HIP)
 

@@ -69,6 +69,17 @@
 #include <hip/hip_runtime.h>
 #include <hip/hip_runtime_api.h>
 #endif
+#elif defined(EIGEN_USE_MUSA) || defined(__MUSACC__)
+#if defined(__MUSACC__) && !defined(EIGEN_NO_MUSA)
+#define EIGEN_MUSACC __MUSACC__
+#include <musa.h>
+#include <musa_runtime.h>
+#include <musa_runtime_api.h>
+#include <musa_fp16.h>
+#ifndef EIGEN_CUDACC
+#define EIGEN_CUDACC EIGEN_MUSACC
+#endif
+#endif
 #elif defined(__CUDACC__) && !defined(EIGEN_NO_CUDA)
 #define EIGEN_CUDACC __CUDACC__
 #include <cuda.h>
@@ -77,7 +88,7 @@
 #include <cuda_fp16.h>
 #endif
 
-#if defined(EIGEN_CUDACC) || defined(EIGEN_HIPCC)
+#if defined(EIGEN_CUDACC) || defined(EIGEN_HIPCC) || defined(EIGEN_MUSACC)
 #define EIGEN_TEST_NO_LONGDOUBLE
 #define EIGEN_DEFAULT_DENSE_INDEX_TYPE int
 #endif
@@ -86,7 +97,7 @@
 // protected by parenthesis against macro expansion, the min()/max() macros
 // are defined here and any not-parenthesized min/max call will cause a
 // compiler error.
-#if !defined(__HIPCC__) && !defined(EIGEN_USE_SYCL) && !defined(EIGEN_POCKETFFT_DEFAULT)
+#if !defined(__HIPCC__) && !defined(__MUSACC__) && !defined(EIGEN_USE_SYCL) && !defined(EIGEN_POCKETFFT_DEFAULT)
 //
 // HIP header files include the following files
 //  <thread>
@@ -295,7 +306,7 @@ static std::vector<std::string> eigen_assert_list;
   }
 #endif  // EIGEN_EXCEPTIONS
 
-#elif !defined(__CUDACC__) && !defined(__HIPCC__) && !defined(__SYCL_DEVICE_ONLY__)  // EIGEN_DEBUG_ASSERTS
+#elif !defined(__CUDACC__) && !defined(__HIPCC__) && !defined(__MUSACC__) && !defined(__SYCL_DEVICE_ONLY__)  // EIGEN_DEBUG_ASSERTS
 #define eigen_assert(a)                               \
   if ((!(a)) && (!no_more_assert)) {                  \
     Eigen::no_more_assert = true;                     \
@@ -326,7 +337,7 @@ static std::vector<std::string> eigen_assert_list;
 #define VERIFY_RAISES_ASSERT(a) std::cout << "Can't VERIFY_RAISES_ASSERT( " #a " ) with exceptions disabled\n";
 #endif
 
-#if !defined(__CUDACC__) && !defined(__HIPCC__) && !defined(SYCL_DEVICE_ONLY)
+#if !defined(__CUDACC__) && !defined(__HIPCC__) && !defined(__MUSACC__) && !defined(SYCL_DEVICE_ONLY)
 #define EIGEN_USE_CUSTOM_ASSERT
 #endif
 
@@ -957,6 +968,18 @@ inline int maybe_skip_gpu_tests() {
   }
   if (device_count <= 0) {
     std::cout << "SKIP: HIP GPU tests require a visible ROCm device." << std::endl;
+    return 77;
+  }
+#elif defined(EIGEN_MUSACC)
+  int device_count = 0;
+  musaError_t status = musaGetDeviceCount(&device_count);
+  if (status != musaSuccess) {
+    std::cout << "SKIP: MUSA GPU tests require a visible MUSA device. musaGetDeviceCount failed with: "
+              << musaGetErrorString(status) << std::endl;
+    return 77;
+  }
+  if (device_count <= 0) {
+    std::cout << "SKIP: MUSA GPU tests require a visible MUSA device." << std::endl;
     return 77;
   }
 #elif defined(EIGEN_CUDACC)

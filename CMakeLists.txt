@@ -676,6 +676,9 @@ if (EIGEN_BUILD_TESTING)
   set(EIGEN_CUDA_CXX_FLAGS "" CACHE STRING "Additional flags to pass to the cuda compiler.")
   set(EIGEN_CUDA_COMPUTE_ARCH 70 CACHE STRING "The CUDA compute architecture(s) to target when compiling CUDA code")
 
+  option(EIGEN_TEST_MUSA "Enable MUSA support in unit tests" OFF)
+  set(EIGEN_MUSA_COMPUTE_ARCH 22 CACHE STRING "The MUSA compute architecture to target when compiling MUSA code")
+
   option(EIGEN_TEST_SYCL "Add Sycl support." OFF)
   if(EIGEN_TEST_SYCL)
     option(EIGEN_SYCL_DPCPP "Use the DPCPP Sycl implementation (DPCPP is default SYCL-Compiler)." ON)

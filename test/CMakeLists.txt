@@ -486,6 +486,26 @@ if(CUDA_FOUND AND EIGEN_TEST_CUDA)
 
 endif()
 
+# MUSA unit tests
+if(EIGEN_TEST_MUSA)
+  list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake")
+  find_package(MUSA REQUIRED)
+
+  set(CMAKE_CXX_COMPILER ${MUSA_MCC_EXECUTABLE})
+  set(EIGEN_MUSA_CXX_FLAGS "" CACHE STRING "Additional flags to pass to the MUSA compiler.")
+
+  string(REPLACE "-pedantic" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  string(REPLACE "-Wundef" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  string(REPLACE "-Wnon-virtual-dtor" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  string(REPLACE "-fno-check-new" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+
+  set(EIGEN_ADD_TEST_FILENAME_EXTENSION "cu")
+
+  ei_add_test(gpu_basic)
+
+  unset(EIGEN_ADD_TEST_FILENAME_EXTENSION)
+endif()
+
 
 # HIP unit tests
 option(EIGEN_TEST_HIP "Add HIP support." OFF)

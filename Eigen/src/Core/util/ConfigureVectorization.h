@@ -538,7 +538,12 @@ extern "C" {
 #endif
 #endif
 
-#if defined EIGEN_CUDACC
+#if defined(EIGEN_MUSACC)
+#define EIGEN_VECTORIZE_GPU
+#include <vector_types.h>
+#include <musa_runtime_api.h>
+#include <musa_fp16.h>
+#elif defined EIGEN_CUDACC
 #define EIGEN_VECTORIZE_GPU
 #include <vector_types.h>
 #include <cuda_runtime_api.h>
