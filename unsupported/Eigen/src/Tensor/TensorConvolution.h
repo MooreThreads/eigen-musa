@@ -560,11 +560,45 @@ __global__ EIGEN_HIP_LAUNCH_BOUNDS_1024 void EigenConvolutionKernel1D(
   const int num_x_input = last_x - first_x + GetKernelSize<StaticKernelSize>()(kernelSize);
   const int num_x_output = last_x - first_x + 1;
 
+#if defined(EIGEN_USE_MUSA)
+  // MUSA: one plane per thread row, __syncthreads() at block scope
+  // to work around mcc compiler bug (__syncthreads() in loops hangs).
+  const int plane_idx = blockIdx.y * blockDim.y + threadIdx.y;
+  const bool has_work = (plane_idx < numPlanes);
+
+  if (has_work) {
+    const int plane_input_offset = indexMapper.mapGpuInputPlaneToTensorInputOffset(plane_idx);
+    const int plane_kernel_offset = threadIdx.y * num_x_input;
+#pragma unroll
+    for (int i = threadIdx.x; i < num_x_input; i += blockDim.x) {
+      const int tensor_index = plane_input_offset + indexMapper.mapGpuInputKernelToTensorInputOffset(i + first_x);
+      s[i + plane_kernel_offset] = eval.coeff(tensor_index);
+    }
+  }
+
+  __syncthreads();
+
+  if (has_work) {
+    const int plane_output_offset = indexMapper.mapGpuOutputPlaneToTensorOutputOffset(plane_idx);
+    const int plane_kernel_offset = threadIdx.y * num_x_input;
+#pragma unroll
+    for (int i = threadIdx.x; i < num_x_output; i += blockDim.x) {
+      const int kernel_offset = plane_kernel_offset + i;
+      float result = 0.0f;
+#pragma unroll
+      for (int k = 0; k < GetKernelSize<StaticKernelSize>()(kernelSize); ++k) {
+        result += s[k + kernel_offset] * kernel[k];
+      }
+      const int tensor_index = plane_output_offset + indexMapper.mapGpuOutputKernelToTensorOutputOffset(i + first_x);
+      buffer[tensor_index] = result;
+    }
+  }
+#else
+  // Original path for CUDA/HIP: loop over planes with __syncthreads() per iteration.
   const int first_plane = blockIdx.y * blockDim.y;
   const int plane_stride = blockDim.y * gridDim.y;
 
   for (int p = first_plane + threadIdx.y; p < numPlanes; p += plane_stride) {
-    // Load inputs to shared memory
     const int plane_input_offset = indexMapper.mapGpuInputPlaneToTensorInputOffset(p);
     const int plane_kernel_offset = threadIdx.y * num_x_input;
 #pragma unroll
@@ -575,7 +609,6 @@ __global__ EIGEN_HIP_LAUNCH_BOUNDS_1024 void EigenConvolutionKernel1D(
 
     __syncthreads();
 
-    // Compute the convolution
     const int plane_output_offset = indexMapper.mapGpuOutputPlaneToTensorOutputOffset(p);
 
 #pragma unroll
@@ -591,6 +624,7 @@ __global__ EIGEN_HIP_LAUNCH_BOUNDS_1024 void EigenConvolutionKernel1D(
     }
     __syncthreads();
   }
+#endif
 };
 
 template <typename InputEvaluator, typename Index, typename InputDims, int StaticKernelSizeX, int StaticKernelSizeY>
@@ -614,6 +648,54 @@ __global__ EIGEN_HIP_LAUNCH_BOUNDS_1024 void EigenConvolutionKernel2D(
   const int num_y_input = last_y - first_y + GetKernelSize<StaticKernelSizeY>()(kernelSizeY);
   const int num_y_output = last_y - first_y + 1;
 
+#if defined(EIGEN_USE_MUSA)
+  // MUSA: one plane per thread z-row to avoid __syncthreads() in a loop.
+  const int plane_idx = blockIdx.z * blockDim.z + threadIdx.z;
+  const bool has_work = (plane_idx < numPlanes);
+
+  if (has_work) {
+    const int plane_input_offset = indexMapper.mapGpuInputPlaneToTensorInputOffset(plane_idx);
+    const int plane_kernel_offset = threadIdx.z * num_y_input;
+
+#pragma unroll
+    for (int j = threadIdx.y; j < num_y_input; j += blockDim.y) {
+      const int input_offset = num_x_input * (j + plane_kernel_offset);
+#pragma unroll
+      for (int i = threadIdx.x; i < num_x_input; i += blockDim.x) {
+        const int tensor_index =
+            plane_input_offset + indexMapper.mapGpuInputKernelToTensorInputOffset(i + first_x, j + first_y);
+        s[i + input_offset] = eval.coeff(tensor_index);
+      }
+    }
+  }
+
+  __syncthreads();
+
+  if (has_work) {
+    const int plane_output_offset = indexMapper.mapGpuOutputPlaneToTensorOutputOffset(plane_idx);
+    const int plane_kernel_offset = threadIdx.z * num_y_input;
+
+#pragma unroll
+    for (int j = threadIdx.y; j < num_y_output; j += blockDim.y) {
+#pragma unroll
+      for (int i = threadIdx.x; i < num_x_output; i += blockDim.x) {
+        float result = 0.0f;
+#pragma unroll
+        for (int l = 0; l < GetKernelSize<StaticKernelSizeY>()(kernelSizeY); ++l) {
+          const int kernel_offset = kernelSizeX * l;
+          const int input_offset = i + num_x_input * (j + l + plane_kernel_offset);
+#pragma unroll
+          for (int k = 0; k < GetKernelSize<StaticKernelSizeX>()(kernelSizeX); ++k) {
+            result += s[k + input_offset] * kernel[k + kernel_offset];
+          }
+        }
+        const int tensor_index =
+            plane_output_offset + indexMapper.mapGpuOutputKernelToTensorOutputOffset(i + first_x, j + first_y);
+        buffer[tensor_index] = result;
+      }
+    }
+  }
+#else
   const int first_plane = blockIdx.z * blockDim.z;
   const int plane_stride = blockDim.z * gridDim.z;
 
@@ -621,7 +703,6 @@ __global__ EIGEN_HIP_LAUNCH_BOUNDS_1024 void EigenConvolutionKernel2D(
     const int plane_input_offset = indexMapper.mapGpuInputPlaneToTensorInputOffset(p);
     const int plane_kernel_offset = threadIdx.z * num_y_input;
 
-// Load inputs to shared memory
 #pragma unroll
     for (int j = threadIdx.y; j < num_y_input; j += blockDim.y) {
       const int input_offset = num_x_input * (j + plane_kernel_offset);
@@ -635,7 +716,6 @@ __global__ EIGEN_HIP_LAUNCH_BOUNDS_1024 void EigenConvolutionKernel2D(
 
     __syncthreads();
 
-    // Convolution
     const int plane_output_offset = indexMapper.mapGpuOutputPlaneToTensorOutputOffset(p);
 
 #pragma unroll
@@ -660,6 +740,7 @@ __global__ EIGEN_HIP_LAUNCH_BOUNDS_1024 void EigenConvolutionKernel2D(
 
     __syncthreads();
   }
+#endif
 };
 
 template <typename InputEvaluator, typename Index, typename InputDims>
@@ -891,10 +972,15 @@ struct TensorEvaluator<const TensorConvolutionOp<Indices, InputArgType, KernelAr
         gpu_assert(shared_mem <= maxSharedMem);
 
         const int num_x_blocks = ceil(numX, maxX);
+        // MUSA workaround: one plane per thread row to avoid __syncthreads() in loop.
+        // Use enough y-blocks so each thread row handles exactly one plane.
+#if defined(EIGEN_USE_MUSA)
+        dim3 num_blocks(num_x_blocks, ceil(numP, block_size.y));
+#else
         const int blocksPerProcessor = numext::mini(maxBlocksPerProcessor, maxSharedMem / shared_mem);
         const int num_y_blocks = ceil(numMultiProcessors * blocksPerProcessor, num_x_blocks);
-
         dim3 num_blocks(num_x_blocks, numext::mini<int>(num_y_blocks, ceil(numP, block_size.y)));
+#endif
 
         const array<Index, 1> indices{m_indices[0]};
         const array<Index, 1> kernel_dims{m_kernelImpl.dimensions()[0]};
@@ -919,6 +1005,7 @@ struct TensorEvaluator<const TensorConvolutionOp<Indices, InputArgType, KernelAr
                 kernel_size, data);
           }
         }
+
         break;
       }
 
@@ -953,10 +1040,14 @@ struct TensorEvaluator<const TensorConvolutionOp<Indices, InputArgType, KernelAr
 
         const int num_x_blocks = ceil(numX, maxX);
         const int num_y_blocks = ceil(numY, maxY);
+#if defined(EIGEN_USE_MUSA)
+        // MUSA: one plane per z-row to avoid __syncthreads() in a loop.
+        dim3 num_blocks(num_x_blocks, num_y_blocks, ceil(numP, block_size.z));
+#else
         const int blocksPerProcessor = numext::mini(maxBlocksPerProcessor, maxSharedMem / shared_mem);
         const int num_z_blocks = ceil(numMultiProcessors * blocksPerProcessor, num_x_blocks * num_y_blocks);
-
         dim3 num_blocks(num_x_blocks, num_y_blocks, numext::mini<int>(num_z_blocks, ceil(numP, block_size.z)));
+#endif
 
         const array<Index, 2> indices{m_indices[idxX], m_indices[idxY]};
         const array<Index, 2> kernel_dims{m_kernelImpl.dimensions()[idxX], m_kernelImpl.dimensions()[idxY]};

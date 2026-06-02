@@ -68,6 +68,45 @@ struct lgamma_retval {
 #define EIGEN_HAS_LGAMMA_R
 #endif
 
+// Stirling's approximation for lgamma with Bernoulli correction terms.
+// Used to work around MUSA SDK's inaccurate built-in ::lgamma().
+// With shift-to-8 and 4 correction terms, achieves ~1e-12 relative accuracy.
+template <typename Scalar>
+struct lgamma_stirling_impl {
+  EIGEN_DEVICE_FUNC static Scalar run(Scalar x) {
+    // Reflection formula for x < 0.5
+    if (x < Scalar(0.5)) {
+      Scalar pi = Scalar(EIGEN_PI);
+      return numext::log(pi) - numext::log(numext::abs(numext::sin(pi * x))) - run(Scalar(1) - x);
+    }
+
+    // Shift x up using recurrence: lgamma(x+n) = lgamma(x) + sum(log(x+k))
+    Scalar shift = Scalar(0);
+    while (x < Scalar(8)) {
+      shift -= numext::log(x);
+      x += Scalar(1);
+    }
+
+    // Stirling series: lgamma(x) = (x-0.5)*log(x) - x + 0.5*log(2*pi)
+    //   + 1/(12*x) - 1/(360*x^3) + 1/(1260*x^5) - 1/(1680*x^7) + ...
+    Scalar z = x;
+    Scalar z2 = z * z;
+    Scalar result = (z - Scalar(0.5)) * numext::log(z) - z +
+                    Scalar(0.91893853320467274178)  /* 0.5*log(2*pi) */;
+
+    // Bernoulli correction terms
+    result += (Scalar(1) / Scalar(12) +
+               (Scalar(-1) / Scalar(360) +
+                (Scalar(1) / Scalar(1260) +
+                 Scalar(-1) / Scalar(1680) / z2) /
+                    z2) /
+                   z2) /
+              z;
+
+    return result + shift;
+  }
+};
+
 template <>
 struct lgamma_impl<float> {
   EIGEN_DEVICE_FUNC static EIGEN_STRONG_INLINE float run(float x) {
@@ -90,6 +129,8 @@ struct lgamma_impl<double> {
     return ::lgamma_r(x, &dummy);
 #elif defined(SYCL_DEVICE_ONLY)
     return cl::sycl::lgamma(x);
+#elif defined(EIGEN_GPU_COMPILE_PHASE) && defined(EIGEN_USE_MUSA)
+    return lgamma_stirling_impl<double>::run(x);
 #else
     return ::lgamma(x);
 #endif
@@ -1338,6 +1379,21 @@ struct zeta_impl_series {
   EIGEN_DEVICE_FUNC static EIGEN_STRONG_INLINE Scalar run(const Scalar) { return Scalar(0); }
 };
 
+// MUSA GPU safe pow: for double, uses exp(exp*log(base)) to work around
+// MUSA SDK pow(double,double) hang for large negative exponents.
+// float pow works fine on MUSA, so only override double.
+template <typename Scalar>
+EIGEN_DEVICE_FUNC EIGEN_STRONG_INLINE Scalar musa_safe_pow(Scalar base, Scalar exponent) {
+#if defined(EIGEN_USE_MUSA)
+  if (sizeof(Scalar) >= 8)  // double: use exp+log to avoid MUSA pow hang
+    return numext::exp(exponent * numext::log(base));
+  else  // float: MUSA pow works fine
+    return numext::pow(base, exponent);
+#else
+  return numext::pow(base, exponent);
+#endif
+}
+
 template <>
 struct zeta_impl_series<float> {
   EIGEN_DEVICE_FUNC static EIGEN_STRONG_INLINE bool run(float& a, float& b, float& s, const float x,
@@ -1346,7 +1402,7 @@ struct zeta_impl_series<float> {
     while (i < 9) {
       i += 1;
       a += 1.0f;
-      b = numext::pow(a, -x);
+      b = musa_safe_pow(a, -x);
       s += b;
       if (numext::abs(b / s) < machep) return true;
     }
@@ -1364,7 +1420,7 @@ struct zeta_impl_series<double> {
     while ((i < 9) || (a <= 9.0)) {
       i += 1;
       a += 1.0;
-      b = numext::pow(a, -x);
+      b = musa_safe_pow(a, -x);
       s += b;
       if (numext::abs(b / s) < machep) return true;
     }
@@ -1485,7 +1541,7 @@ struct zeta_impl {
      * If q<0 and x is an integer, there is a relation to
      * the polygamma function.
      */
-    s = numext::pow(q, -x);
+    s = musa_safe_pow(q, -x);
     a = q;
     b = zero;
     // Run the summation in a helper function that is specific to the floating precision
@@ -1561,8 +1617,22 @@ struct polygamma_impl {
     }
     // Use the same implementation as scipy
     else {
+#if defined(EIGEN_USE_MUSA)
+      // On MUSA GPU, the kernel launch <<<>>> itself hangs when
+      // exp(lgamma(n+1)) is combined with Stirling lgamma and zeta
+      // in a single kernel. Since n is validated as integer, compute
+      // n! directly to reduce kernel code complexity.
+      if (sizeof(Scalar) >= 8) {
+        Scalar factorial = Scalar(1);
+        int ni = static_cast<int>(n);
+        for (int k = 2; k <= ni; ++k) factorial *= Scalar(k);
+        Scalar sign = (static_cast<long long>(nplus) & 1) ? Scalar(-1) : Scalar(1);
+        return sign * factorial * zeta_impl<Scalar>::run(nplus, x);
+      }
+#endif
       Scalar factorial = numext::exp(lgamma_impl<Scalar>::run(nplus));
-      return numext::pow(-one, nplus) * factorial * zeta_impl<Scalar>::run(nplus, x);
+      Scalar sign = (static_cast<long long>(nplus) & 1) ? Scalar(-1) : Scalar(1);
+      return sign * factorial * zeta_impl<Scalar>::run(nplus, x);
     }
   }
 };
